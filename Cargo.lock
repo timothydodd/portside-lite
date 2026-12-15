@@ -4108,7 +4108,7 @@ dependencies = [
 
 [[package]]
 name = "portside-core"
-version = "0.11.1"
+version = "0.12.0"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -4122,7 +4122,7 @@ dependencies = [
 
 [[package]]
 name = "portside-kube"
-version = "0.11.1"
+version = "0.12.0"
 dependencies = [
  "flate2",
  "futures",
@@ -4141,7 +4141,7 @@ dependencies = [
 
 [[package]]
 name = "portside-lite"
-version = "0.11.1"
+version = "0.12.0"
 dependencies = [
  "portside-core",
  "portside-kube",
@@ -4160,7 +4160,7 @@ dependencies = [
 
 [[package]]
 name = "portside-monitor"
-version = "0.11.1"
+version = "0.12.0"
 dependencies = [
  "chrono",
  "futures",
@@ -4176,7 +4176,7 @@ dependencies = [
 
 [[package]]
 name = "portside-secrets"
-version = "0.11.1"
+version = "0.12.0"
 dependencies = [
  "age",
  "flate2",
@@ -4186,7 +4186,7 @@ dependencies = [
 
 [[package]]
 name = "portside-store"
-version = "0.11.1"
+version = "0.12.0"
 dependencies = [
  "portside-core",
  "portside-secrets",
