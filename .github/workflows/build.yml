@@ -172,9 +172,16 @@ jobs:
           cp artifacts/licenses/THIRD_PARTY_LICENSES.txt artifacts/
           ls -l artifacts
 
+      # Check the app inside the disk image: that is what ships, and the bundler removes
+      # bundle/macos/*.app once the dmg is built.
       - name: Report signing
         run: |
-          app=$(ls -d target/release/bundle/macos/*.app | head -n 1)
+          mnt="$RUNNER_TEMP/dmg"
+          mkdir -p "$mnt"
+          hdiutil attach -nobrowse -readonly -mountpoint "$mnt" artifacts/PortsideLite-*-macos-arm64.dmg
+          trap 'hdiutil detach "$mnt" -quiet || true' EXIT
+          app=$(ls -d "$mnt"/*.app | head -n 1)
+          [[ -d "$app" ]] || { echo "No .app in the disk image"; exit 1; }
           codesign -dv --verbose=2 "$app" 2>&1 | grep -E "Authority|Signature|Identifier|Sealed Resources" || true
           # Always: an unsealed bundle is what Gatekeeper calls "damaged", signed or not.
           codesign --verify --deep --strict --verbose=2 "$app"
