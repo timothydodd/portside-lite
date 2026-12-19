@@ -28,3 +28,11 @@ serde_json = { workspace = true }
 tokio = { workspace = true }
 tauri-plugin-notification = "2"
 tauri-plugin-single-instance = "2"
+# In-app updates from Drydock, behind the drydock-updates feature (src/updates.rs).
+tauri-plugin-updater = { version = "2", optional = true }
+
+[features]
+# Off by default: only the macOS build published to Drydock turns it on, together with
+# tauri.drydock.conf.json (the drydock-macos job in .github/workflows/build.yml). Local, dev and
+# GitHub-release builds never contain the updater.
+drydock-updates = ["dep:tauri-plugin-updater"]

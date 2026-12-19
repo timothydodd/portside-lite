@@ -26,6 +26,18 @@ The [Build workflow](../.github/workflows/build.yml) then:
 5. Builds the portable zip, with the same license files.
 6. Smoke-tests install, upgrade and uninstall on a clean runner.
 7. Publishes the GitHub release with SHA-256 sums.
+8. Publishes the same Windows downloads on Drydock (the self-hosted release server), with a
+   separate macOS build that updates itself (see below). This job runs on the self-hosted
+   `drydock` runner, which holds the Drydock token.
+
+## Mac in-app updates (Drydock builds only)
+
+The `drydock-macos` job builds the Mac app with the `drydock-updates` cargo feature and
+`src-tauri/tauri.drydock.conf.json` (updater endpoint, public key, `createUpdaterArtifacts`), and
+signs the `.app.tar.gz` update bundle with the `TAURI_SIGNING_PRIVATE_KEY` secret. Only that
+build checks for updates (`src-tauri/src/updates.rs`: at launch and every 12 hours, asks before
+installing). Local, dev and GitHub-release builds don't contain the updater. The private key
+lives outside the repo; losing it means installed copies can't verify new updates.
 
 **Other builds.** Pushes and pull requests to `main` only build and test. *Run workflow* on the
 Actions tab makes an unsigned test installer that is never published.

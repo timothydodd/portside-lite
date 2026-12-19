@@ -1,0 +1,14 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "bundle": {
+    "createUpdaterArtifacts": true
+  },
+  "plugins": {
+    "updater": {
+      "endpoints": [
+        "https://registry.dodd.rocks/api/v1/projects/portside-lite/tauri/{{target}}/{{arch}}/{{current_version}}"
+      ],
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDhBOTFDMkQxODk1NzIwQzQKUldURUlGZUowY0tSaW11OTlTMDFqeHIxQjBvZGRleUhCTzkrcFhqaW9uMTA2VmpDc0ZiNCttVWcK"
+    }
+  }
+}
