@@ -7,7 +7,7 @@ use std::sync::Arc;
 use portside_core::{ClusterSnapshot, Settings};
 use portside_monitor::{EventSink, Monitor, Status};
 use portside_store::Store;
-use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+use tauri::menu::{IsMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, WindowEvent};
 use tauri_plugin_notification::NotificationExt;
@@ -90,17 +90,22 @@ fn toggle_label(paused: bool) -> &'static str {
     if paused { "Resume monitoring" } else { "Pause monitoring" }
 }
 
-/// Tray icon with Open / Check now / Quit. Left click reopens the window.
+/// Tray icon with Open / Check now / Pause / Check for Updates… / Quit. Left click reopens the window.
 fn build_tray(app: &tauri::App) -> tauri::Result<()> {
     let open = MenuItem::with_id(app, "open", "Open Portside Lite", true, None::<&str>)?;
     let check = MenuItem::with_id(app, "check", "Check all clusters now", true, None::<&str>)?;
     let paused = app.state::<AppState>().monitor.settings().monitoring_paused;
     let toggle = MenuItem::with_id(app, "toggle", toggle_label(paused), true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
-    let menu = Menu::with_items(
-        app,
-        &[&open, &check, &toggle, &PredefinedMenuItem::separator(app)?, &quit],
-    )?;
+    let separator = PredefinedMenuItem::separator(app)?;
+    // "Check for Updates…" only in builds with the updater; the updates plugin handles the click.
+    let update = updates::menu_item(app)?;
+    let mut items: Vec<&dyn IsMenuItem<tauri::Wry>> = vec![&open, &check, &toggle, &separator];
+    if let Some(update) = &update {
+        items.push(update);
+    }
+    items.push(&quit);
+    let menu = Menu::with_items(app, &items)?;
     app.manage(TrayToggle(toggle));
 
     let mut builder = TrayIconBuilder::with_id(TRAY_ID)
