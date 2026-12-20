@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import TitleBar from "./components/TitleBar";
 import Sidebar from "./components/Sidebar";
 import StatusBar from "./components/StatusBar";
@@ -21,6 +21,7 @@ import StoragePage from "./pages/StoragePage";
 import BackupsPage from "./pages/BackupsPage";
 import BackupDialog from "./components/BackupDialog";
 import FilesDrawer from "./components/FileBrowser";
+import HomePage from "./pages/HomePage";
 import OverviewPage from "./pages/OverviewPage";
 import ProblemsPage from "./pages/ProblemsPage";
 import PodsPage from "./pages/PodsPage";
@@ -67,6 +68,14 @@ export default function App() {
     if (settings && settings.connections.length === 0) go("settings");
   }, [settings, go]);
 
+  // With several clusters saved, start on the all-clusters home screen.
+  const landed = useRef(false);
+  useEffect(() => {
+    if (!settings || landed.current) return;
+    landed.current = true;
+    if (settings.connections.length > 1) go("home");
+  }, [settings, go]);
+
   return (
     <div className="flex h-full flex-col">
       <TitleBar />
@@ -75,6 +84,7 @@ export default function App() {
         <main className="min-w-0 flex-1 overflow-auto">
           <PausedBanner />
           <ErrorBoundary resetKey={page}>
+            {page === "home" && <HomePage />}
             {page === "overview" && <OverviewPage />}
             {page === "problems" && <ProblemsPage />}
             {page === "pods" && <PodsPage />}

@@ -499,10 +499,10 @@ pub async fn local_backup_archives(state: State<'_, AppState>) -> CmdResult<Vec<
     Ok(state.monitor.local_archives().await)
 }
 
-/// Run these for every connection now, whatever the schedule.
+/// Run these now, whatever the schedule: for one connection, or every one when `profile_id` is unset.
 #[tauri::command]
-pub fn run_local_backups(state: State<'_, AppState>, jobs: Vec<portside_monitor::backups::BackupJob>) {
-    state.monitor.run_local_backups_now(&jobs);
+pub fn run_local_backups(state: State<'_, AppState>, jobs: Vec<portside_monitor::backups::BackupJob>, profile_id: Option<String>) {
+    state.monitor.run_local_backups_now(&jobs, profile_id.as_deref());
 }
 
 /// Open the backup folder, or a connection's folder in it.
@@ -587,6 +587,12 @@ pub fn test_notification(app: tauri::AppHandle) -> CmdResult<()> {
         .body("You'll be told here when a cluster has a new critical problem or becomes unreachable.")
         .show()
         .map_err(err)
+}
+
+/// Every saved connection at a glance (the all-clusters home screen).
+#[tauri::command]
+pub fn cluster_summaries(state: State<'_, AppState>) -> Vec<portside_core::ClusterSummary> {
+    state.monitor.summaries()
 }
 
 /// Poll the active cluster and sweep every other connection right away.

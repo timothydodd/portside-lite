@@ -327,6 +327,31 @@ export interface ClusterTotals {
   memRequests: number;
 }
 
+/** One saved connection at a glance (the all-clusters home screen). */
+export interface ClusterSummary {
+  profileId: string;
+  clusterId: string;
+  /** When it was last tried; null = not checked yet. */
+  checkedMs: number | null;
+  /** When it last answered; the numbers are from then. */
+  okMs: number | null;
+  /** Why the last check failed; null = it answered. */
+  error: string | null;
+  serverVersion: string | null;
+  metricsAvailable: boolean;
+  totals: ClusterTotals;
+  namespaces: number;
+  workloads: number;
+  volumes: number;
+  backups: number;
+  lastBackupMs: number | null;
+  critical: number;
+  warning: number;
+  info: number;
+  /** The worst few problems, critical first. */
+  topIssues: Issue[];
+}
+
 export interface ClusterSnapshot {
   collectedAtMs: number;
   clusterId: string;
@@ -554,6 +579,8 @@ export interface Settings {
   backupKeepLocal: number;
   /** Delete each archive from the cluster once its copy here is verified (SHA-256). */
   backupPullRemove: boolean;
+  /** Volume backups not copied to this PC: `<connection id>/<namespace>/<name>` (pullSkipKey). */
+  backupPullSkip: string[];
   /** Back up every connection's manifests and cluster-wide settings to this PC. */
   manifestBackup: boolean;
   manifestBackupSchedule: string;

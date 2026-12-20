@@ -17,7 +17,7 @@ use std::time::Duration;
 
 use futures::stream::{self, StreamExt};
 use portside_core::logline::{detect_level, split_timestamp, strip_ansi};
-use portside_core::{alerts, issues, now_ms, summarize, ClusterSnapshot, Connection, Issue, Settings, Severity};
+use portside_core::{alerts, issues, now_ms, summarize, ClusterSnapshot, ClusterSummary, Connection, Issue, Settings, Severity};
 use portside_kube::logs::LogRequest;
 use portside_kube::ClusterClient;
 use portside_store::{LogCursor, NewLog, Store};
@@ -56,6 +56,8 @@ pub trait EventSink: Send + Sync + 'static {
     fn file_progress(&self, progress: &files::FileProgress);
     /// A piece of output from a k3s install running over SSH.
     fn k3s_install_log(&self, log: &k3s::K3sInstallLog);
+    /// The all-clusters summaries changed (a poll or background check finished).
+    fn summaries_changed(&self, summaries: &[ClusterSummary]);
 }
 
 /// Failed polls of the active cluster before "can't reach" fires (≈45 s at
@@ -65,6 +67,9 @@ const ACTIVE_OUTAGE_POLLS: u32 = 3;
 const SWEEP_OUTAGE_CHECKS: u32 = 1;
 /// Upper bound for one background check of one cluster.
 const SWEEP_TIMEOUT: Duration = Duration::from_secs(60);
+/// Where the home screen's per-cluster summaries are kept between runs, so it
+/// has something to show before the first checks come back.
+const SUMMARIES_KEY: &str = "cluster_summaries";
 
 #[derive(Default)]
 struct Outage {
@@ -115,6 +120,8 @@ pub struct Monitor {
     outages: std::sync::Mutex<HashMap<String, Outage>>,
     /// Tray tooltip state, per profile id.
     tray: std::sync::Mutex<HashMap<String, TrayLine>>,
+    /// What each connection last reported, per profile id (the home screen).
+    summaries: std::sync::Mutex<HashMap<String, ClusterSummary>>,
     /// Active Service port-forwards by id.
     forwards: std::sync::Mutex<HashMap<u64, forwards::ForwardEntry>>,
     next_forward: std::sync::atomic::AtomicU64,
@@ -158,6 +165,15 @@ impl Monitor {
             ..Default::default()
         };
         let local_backups = backups::LocalBackups::load(&store);
+        let summaries: HashMap<String, ClusterSummary> = store
+            .get_value(SUMMARIES_KEY)
+            .ok()
+            .flatten()
+            .and_then(|json| serde_json::from_str::<Vec<ClusterSummary>>(&json).ok())
+            .unwrap_or_default()
+            .into_iter()
+            .map(|s| (s.profile_id.clone(), s))
+            .collect();
         Arc::new(Self {
             store,
             sink,
@@ -172,6 +188,7 @@ impl Monitor {
             alerted: Default::default(),
             outages: Default::default(),
             tray: Default::default(),
+            summaries: std::sync::Mutex::new(summaries),
             forwards: Default::default(),
             next_forward: std::sync::atomic::AtomicU64::new(1),
             file_sessions: Default::default(),
@@ -219,6 +236,8 @@ impl Monitor {
             let old = std::mem::replace(&mut *cur, new.clone());
             (changed, resumed, old)
         };
+        // A connection was added, removed or re-pointed: the home screen wants it checked.
+        let profiles_changed = old.connections != new.connections;
         if connection_changed {
             *self.snapshot.write().unwrap() = None;
             self.set_status(|s| {
@@ -246,7 +265,7 @@ impl Monitor {
         self.refresh_tray();
         self.refresh_now();
         self.log_wake.notify_one();
-        if resumed {
+        if resumed || profiles_changed {
             self.sweep_wake.notify_one();
         }
         Ok(new)
@@ -410,6 +429,7 @@ impl Monitor {
             Err(e) => {
                 if self.is_current(&cluster) {
                     self.record_outage(&profile_id, &profile_name, &cluster, Some(&e), ACTIVE_OUTAGE_POLLS);
+                    self.record_summary(&profile_id, &cluster, Err(&e));
                     self.set_status(|s| {
                         s.state = "error".into();
                         s.message = Some(e);
@@ -431,6 +451,9 @@ impl Monitor {
         let (objects, usage) = match fetched {
             Ok(o) => o,
             Err((e, refused)) => {
+                if self.is_current(&cluster) {
+                    self.record_summary(&profile_id, &cluster, Err(&e));
+                }
                 if self.is_current(&cluster) && refused {
                     // Reachable, but this account may not read something we need:
                     // reconnecting (and "can't reach" alerts) wouldn't help.
@@ -533,6 +556,7 @@ impl Monitor {
         snap.issues = synced;
         self.record_outage(&profile_id, &profile_name, &cluster, None, ACTIVE_OUTAGE_POLLS);
         self.process_alerts(&profile_id, &profile_name, &cluster, &snap.issues, &settings);
+        self.record_summary(&profile_id, &cluster, Ok(summarize::cluster_summary(&profile_id, &snap, &snap.issues)));
 
         let snap = Arc::new(snap);
         *self.snapshot.write().unwrap() = Some(Arc::clone(&snap));
@@ -625,6 +649,58 @@ impl Monitor {
         self.sink.tray_status(&tooltip);
     }
 
+    // --- all-clusters summaries (home screen) --------------------------------
+
+    /// Every saved connection at a glance, in the order they're listed. One
+    /// that hasn't been checked yet (or was re-pointed since) comes back empty.
+    pub fn summaries(&self) -> Vec<ClusterSummary> {
+        let settings = self.settings.read().unwrap();
+        let map = self.summaries.lock().unwrap();
+        settings
+            .connections
+            .iter()
+            .map(|p| {
+                let cluster = p.connection.cluster_id();
+                map.get(&p.id).filter(|s| s.cluster_id == cluster).cloned().unwrap_or_else(|| ClusterSummary {
+                    profile_id: p.id.clone(),
+                    cluster_id: cluster,
+                    ..Default::default()
+                })
+            })
+            .collect()
+    }
+
+    /// Record a finished check. A failure keeps what the cluster last
+    /// reported and marks it unreachable.
+    fn record_summary(&self, profile_id: &str, cluster: &str, result: Result<ClusterSummary, &str>) {
+        {
+            let mut map = self.summaries.lock().unwrap();
+            match result {
+                Ok(s) => {
+                    map.insert(profile_id.to_string(), s);
+                }
+                Err(e) => {
+                    let s = map.entry(profile_id.to_string()).or_default();
+                    if s.cluster_id != cluster {
+                        *s = ClusterSummary::default();
+                    }
+                    s.profile_id = profile_id.to_string();
+                    s.cluster_id = cluster.to_string();
+                    s.checked_ms = Some(now_ms());
+                    s.error = Some(e.chars().take(300).collect());
+                }
+            }
+        }
+        let all = self.summaries();
+        self.sink.summaries_changed(&all);
+        if let (Ok(json), Ok(rt)) = (serde_json::to_string(&all), tokio::runtime::Handle::try_current()) {
+            let store = Arc::clone(&self.store);
+            rt.spawn_blocking(move || {
+                let _ = store.set_value(SUMMARIES_KEY, &json);
+            });
+        }
+    }
+
     /// Poll the active cluster and run a background sweep right away.
     pub fn check_all_now(&self) {
         self.refresh_now();
@@ -639,7 +715,8 @@ impl Monitor {
         loop {
             let (enabled, minutes) = {
                 let s = self.settings.read().unwrap();
-                (s.notify_critical && !s.monitoring_paused, s.background_check_minutes.max(5) as u64)
+                // Runs with notifications off too: the home screen shows what it finds.
+                (!s.monitoring_paused, s.background_check_minutes.max(5) as u64)
             };
             if enabled {
                 self.sweep_once().await;
@@ -682,8 +759,12 @@ impl Monitor {
                     .await;
                     self.record_outage(&p.id, &p.name, &cluster, None, SWEEP_OUTAGE_CHECKS);
                     self.process_alerts(&p.id, &p.name, &cluster, &found, &settings);
+                    self.record_summary(&p.id, &cluster, Ok(summarize::cluster_summary(&p.id, &snap, &found)));
                 }
-                Err(e) => self.record_outage(&p.id, &p.name, &cluster, Some(&e), SWEEP_OUTAGE_CHECKS),
+                Err(e) => {
+                    self.record_outage(&p.id, &p.name, &cluster, Some(&e), SWEEP_OUTAGE_CHECKS);
+                    self.record_summary(&p.id, &cluster, Err(&e));
+                }
             }
         }
     }
@@ -952,6 +1033,7 @@ mod tests {
         fn forwards_changed(&self, _: &[forwards::ForwardInfo]) {}
         fn file_progress(&self, _: &files::FileProgress) {}
         fn k3s_install_log(&self, _: &k3s::K3sInstallLog) {}
+        fn summaries_changed(&self, _: &[ClusterSummary]) {}
     }
 
     fn monitor() -> (Arc<Monitor>, Arc<FakeSink>) {
@@ -1000,6 +1082,29 @@ mod tests {
         m.record_outage("p1", "Homelab", "c", None, 3);
         assert_eq!(sink.notes.lock().unwrap().last().unwrap(), "Homelab is reachable again");
         assert!(sink.tooltip.lock().unwrap().contains("all clear"));
+    }
+
+    #[tokio::test]
+    async fn summaries_follow_the_profiles_and_survive_a_failed_check() {
+        let (m, _) = monitor();
+        let pending = m.summaries();
+        assert_eq!(pending.len(), 1);
+        assert_eq!((pending[0].profile_id.as_str(), pending[0].checked_ms), ("p1", None), "listed before any check");
+
+        let cluster = m.cluster_id().unwrap();
+        let snap = ClusterSnapshot { collected_at_ms: 500, cluster_id: cluster.clone(), ..Default::default() };
+        m.record_summary("p1", &cluster, Ok(summarize::cluster_summary("p1", &snap, &[crit("a")])));
+        m.record_summary("p1", &cluster, Err("connection refused"));
+        let s = &m.summaries()[0];
+        assert_eq!(s.error.as_deref(), Some("connection refused"));
+        assert_eq!((s.ok_ms, s.critical), (Some(500), 1), "keeps what it last reported");
+        assert!(s.checked_ms > s.ok_ms);
+
+        // Pointing the profile at another cluster drops the old cluster's numbers.
+        let mut settings = m.settings();
+        settings.connections[0].connection = Connection::Local { kubeconfig_path: None, context: Some("other".into()), partition: None };
+        m.update_settings(settings).await.unwrap();
+        assert_eq!(m.summaries()[0].checked_ms, None);
     }
 
     #[tokio::test]

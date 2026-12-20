@@ -52,6 +52,35 @@ pub struct ClusterTotals {
     pub mem_requests: f64,
 }
 
+/// One saved connection at a glance, for the all-clusters home screen. Built
+/// from the active cluster's polls and the background checks of the others.
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ClusterSummary {
+    pub profile_id: String,
+    pub cluster_id: String,
+    /// When it was last tried (`None` = not checked yet).
+    pub checked_ms: Option<i64>,
+    /// When it last answered; everything below is from then.
+    pub ok_ms: Option<i64>,
+    /// Why the last check failed. `None` = it answered.
+    pub error: Option<String>,
+    pub server_version: Option<String>,
+    pub metrics_available: bool,
+    pub totals: ClusterTotals,
+    pub namespaces: usize,
+    pub workloads: usize,
+    pub volumes: usize,
+    /// Volume backups set up on it, and the newest successful run of any.
+    pub backups: usize,
+    pub last_backup_ms: Option<i64>,
+    pub critical: usize,
+    pub warning: usize,
+    pub info: usize,
+    /// The worst few problems, critical first.
+    pub top_issues: Vec<Issue>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct NodeInfo {

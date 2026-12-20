@@ -2,7 +2,7 @@
 // browser (`npm run dev`, open http://localhost:1420). Loaded by main.tsx only
 // when running under Vite dev without a Tauri runtime. Fixture data is fake.
 
-import type { ClusterSnapshot, Issue, LogLevel, PodInfo, Settings } from "../lib/types";
+import type { ClusterSnapshot, ClusterSummary, Issue, LogLevel, PodInfo, Settings } from "../lib/types";
 
 const now = Date.now();
 const H = 3600_000;
@@ -356,6 +356,7 @@ let settings: Settings = {
       connection: { mode: "ssh", host: "k3s-server", port: 22, username: "ops", auth: { kind: "key", privateKeyPath: "~/.ssh/id_ed25519", passphrase: null }, kubeconfigCommand: "sudo -n cat /etc/rancher/k3s/k3s.yaml", apiHost: "127.0.0.1", apiPort: 6443, hostKeyFingerprint: "SHA256:q3Zg7rN1…demo", sudoPassword: null },
     },
     { id: "local", name: "Local dev", connection: { mode: "local", kubeconfigPath: null, context: "homelab-dev" } },
+    { id: "office", name: "Office", connection: { mode: "ssh", host: "10.20.0.5", port: 22, username: "admin", auth: { kind: "key", privateKeyPath: "~/.ssh/id_ed25519", passphrase: null }, kubeconfigCommand: "sudo -n cat /etc/rancher/k3s/k3s.yaml", apiHost: "127.0.0.1", apiPort: 6443, hostKeyFingerprint: null, sudoPassword: null } },
   ],
   activeConnectionId: "homelab",
   pollIntervalSecs: 15,
@@ -379,6 +380,7 @@ let settings: Settings = {
   backupPullSchedule: "0 7 * * *",
   backupKeepLocal: 30,
   backupPullRemove: false,
+  backupPullSkip: [],
   manifestBackup: true,
   manifestBackupSchedule: "0 3 * * *",
   manifestBackupKeep: 30,
@@ -439,6 +441,57 @@ function histogram(since: number, until: number, bucket: number) {
     out.push({ bucketMs: t, trace: 0, debug: Math.round(80 * Math.random()), info: Math.round(400 + 200 * Math.random()), warning: Math.round(20 * Math.random() * spike), error: Math.round(6 * Math.random() * spike * spike) });
   }
   return out;
+}
+
+/** The all-clusters screen: one live, one quiet, one that stopped answering. */
+function mockSummaries(checkedMs: number): ClusterSummary[] {
+  const count = (sev: Issue["severity"]) => snapshot.issues.filter((i) => i.severity === sev).length;
+  const base = { metricsAvailable: true, namespaces: 4, workloads: 6, volumes: 3, backups: 0, lastBackupMs: null, critical: 0, warning: 0, info: 0, topIssues: [] };
+  return [
+    {
+      ...base,
+      profileId: "homelab",
+      clusterId: snapshot.clusterId,
+      checkedMs,
+      okMs: checkedMs,
+      error: null,
+      serverVersion: snapshot.serverVersion,
+      totals: snapshot.totals,
+      namespaces: snapshot.namespaces.length,
+      workloads: snapshot.workloads.length,
+      volumes: snapshot.volumes.length,
+      backups: snapshot.backups.length,
+      lastBackupMs: now - 5 * H,
+      critical: count("critical"),
+      warning: count("warning"),
+      info: count("info"),
+      topIssues: snapshot.issues.filter((i) => i.severity !== "info").slice(0, 5),
+    },
+    {
+      ...base,
+      profileId: "local",
+      clusterId: "local:homelab-dev",
+      checkedMs: checkedMs - 6 * 60_000,
+      okMs: checkedMs - 6 * 60_000,
+      error: null,
+      serverVersion: "v1.33.4+k3s1",
+      totals: { nodes: 1, nodesReady: 1, pods: 12, podsRunning: 12, podsPending: 0, podsFailed: 0, cpuAllocatable: 4, memAllocatable: 8 * 1024 ** 3, cpuUsage: 0.6, memUsage: 3.1 * 1024 ** 3, cpuRequests: 1.2, memRequests: 2 * 1024 ** 3 },
+    },
+    {
+      ...base,
+      profileId: "office",
+      clusterId: "ssh:admin@10.20.0.5",
+      checkedMs: checkedMs - 2 * 60_000,
+      okMs: now - 3 * H,
+      error: "SSH connection to 10.20.0.5:22 failed: connection timed out",
+      serverVersion: "v1.32.6+k3s1",
+      totals: { nodes: 3, nodesReady: 3, pods: 38, podsRunning: 37, podsPending: 1, podsFailed: 0, cpuAllocatable: 12, memAllocatable: 48 * 1024 ** 3, cpuUsage: 5.1, memUsage: 39.5 * 1024 ** 3, cpuRequests: 6, memRequests: 30 * 1024 ** 3 },
+      workloads: 14,
+      volumes: 9,
+      backups: 2,
+      lastBackupMs: now - 9 * H,
+    },
+  ];
 }
 
 type Args = Record<string, unknown>;
@@ -635,7 +688,11 @@ const handlers: Record<string, (a: Args) => unknown> = {
   set_workload_disabled: (a) => (a.disabled ? 0 : 3),
   delete_object: () => null,
   test_notification: () => null,
-  check_all_now: () => null,
+  check_all_now: () => {
+    setTimeout(() => emitMock("clusters:summary", mockSummaries(Date.now()).map((s) => ({ ...s, checkedMs: Date.now() }))), 1500);
+    return null;
+  },
+  cluster_summaries: () => mockSummaries(now - 4000),
   set_monitoring_paused: (a) => {
     settings = { ...settings, monitoringPaused: a.paused as boolean };
     return settings;

@@ -723,20 +723,19 @@ function BackgroundSection({ draft, set }: { draft: Settings; set: (p: Partial<S
         </span>
       </label>
       {draft.notifyCritical && (
-        <div className="flex flex-col gap-4 pl-6">
-          <label className="flex items-center gap-2 text-sm text-content">
-            <input type="checkbox" className="accent-brand" checked={draft.notifyWarnings} onChange={(e) => set({ notifyWarnings: e.target.checked })} />
-            Also notify about warnings (noisier)
-          </label>
-          <NumberField
-            label="Check other connections every"
-            value={draft.backgroundCheckMinutes}
-            min={5}
-            suffix={`minutes · ${others} other connection${others === 1 ? "" : "s"}; the active cluster is checked every ${draft.pollIntervalSecs}s`}
-            onChange={(n) => set({ backgroundCheckMinutes: n })}
-          />
-        </div>
+        <label className="flex items-center gap-2 pl-6 text-sm text-content">
+          <input type="checkbox" className="accent-brand" checked={draft.notifyWarnings} onChange={(e) => set({ notifyWarnings: e.target.checked })} />
+          Also notify about warnings (noisier)
+        </label>
       )}
+      {/* Feeds the All clusters screen as well as notifications, so it runs either way. */}
+      <NumberField
+        label="Check other connections every"
+        value={draft.backgroundCheckMinutes}
+        min={5}
+        suffix={`minutes · ${others} other connection${others === 1 ? "" : "s"}; the active cluster is checked every ${draft.pollIntervalSecs}s`}
+        onChange={(n) => set({ backgroundCheckMinutes: n })}
+      />
       <div className="flex gap-2">
         <button
           className="btn-ghost"

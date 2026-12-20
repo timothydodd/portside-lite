@@ -72,6 +72,9 @@ impl EventSink for TauriSink {
     fn k3s_install_log(&self, log: &portside_monitor::k3s::K3sInstallLog) {
         let _ = self.0.emit("k3s:install", log);
     }
+    fn summaries_changed(&self, summaries: &[portside_core::ClusterSummary]) {
+        let _ = self.0.emit("clusters:summary", summaries);
+    }
 }
 
 pub struct AppState {
@@ -236,6 +239,7 @@ pub fn run() {
             commands::delete_object,
             commands::test_notification,
             commands::check_all_now,
+            commands::cluster_summaries,
             commands::set_monitoring_paused,
             commands::read_text_files,
             commands::parse_manifests,

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { AlertTriangle, DatabaseBackup, FolderOpen, HardDrive, Laptop, Pause, Pencil, Play, RefreshCw, RotateCcw, ScrollText, Settings2, Trash2 } from "lucide-react";
 import * as ipc from "../lib/ipc";
 import { confirmDestructive } from "../lib/dialog";
-import { backupForClaim, backupState, isBackupClaim, lastRunPod } from "../lib/backups";
+import { backupForClaim, backupState, isBackupClaim, lastRunPod, pullSkipKey } from "../lib/backups";
 import { errorMessage, fmtAgo, fmtBytes } from "../lib/format";
 import { describeCron } from "../lib/schedule";
 import type { BackupInfo, BackupJob, ClusterSnapshot, JobRecord, LocalArchives, LocalBackupStatus, ProfileBackupStatus, VolumeClaimInfo } from "../lib/types";
@@ -157,9 +157,13 @@ function LocalPanel({ status }: { status: LocalBackupStatus | null }) {
   const [rebuilding, setRebuilding] = useState(false);
   if (!settings || !status) return null;
   const any = settings.backupPull || settings.manifestBackup;
+  // Only the connection you're looking at; the others keep running on their own schedules.
+  const p = status.profiles.find((x) => x.profileId === settings.activeConnectionId);
+  const others = status.profiles.length - (p ? 1 : 0);
   const runNow = async () => {
+    if (!p) return;
     try {
-      await ipc.runLocalBackups([...(settings.backupPull ? (["pull"] as const) : []), ...(settings.manifestBackup ? (["manifests"] as const) : [])]);
+      await ipc.runLocalBackups([...(settings.backupPull ? (["pull"] as const) : []), ...(settings.manifestBackup ? (["manifests"] as const) : [])], p.profileId);
       toast.success(status.activity ? "Queued after the current run" : "Started");
     } catch (e) {
       toast.error(errorMessage(e));
@@ -169,7 +173,7 @@ function LocalPanel({ status }: { status: LocalBackupStatus | null }) {
     <div className="border-b border-border-light px-6 py-4">
       <div className="mb-3 flex items-center gap-2">
         <Laptop size={15} className="text-content-muted" />
-        <h2 className="card-title">On this PC</h2>
+        <h2 className="card-title">On this PC{p && <span className="font-normal text-content-muted"> · {p.name}</span>}</h2>
         {status.activity && (
           <span className="flex items-center gap-1.5 text-xs text-content-secondary">
             <Spinner size={12} /> {status.activity}
@@ -177,15 +181,19 @@ function LocalPanel({ status }: { status: LocalBackupStatus | null }) {
           </span>
         )}
         <span className="ml-auto flex gap-2">
-          {any && (
-            <button className="btn-chip" onClick={() => void runNow()}>
+          {any && p && (
+            <button className="btn-chip" title={`Copy ${p.name}'s volume backups and back up the cluster now`} onClick={() => void runNow()}>
               <RefreshCw size={12} /> Run now
             </button>
           )}
           <button className="btn-chip" title="Put a cluster back from one of these backups, onto a new machine or this one" onClick={() => setRebuilding(true)}>
             <RotateCcw size={12} /> Rebuild a cluster…
           </button>
-          <button className="btn-chip" title={status.folder} onClick={() => void ipc.openBackupFolder(null).catch((e) => toast.error(errorMessage(e)))}>
+          <button
+            className="btn-chip"
+            title={p ? `Open ${p.folder}` : status.folder}
+            onClick={() => void ipc.openBackupFolder(p?.profileId ?? null).catch((e) => toast.error(errorMessage(e)))}
+          >
             <FolderOpen size={12} /> Open folder
           </button>
           <button className="btn-chip" onClick={() => go("settings")}>
@@ -196,25 +204,22 @@ function LocalPanel({ status }: { status: LocalBackupStatus | null }) {
       {!any ? (
         <p className="text-xs text-content-muted">Copying volume backups and cluster backups to this PC are both off. Turn them on under Settings → Backups to this PC.</p>
       ) : (
-        <div className="grid grid-cols-[repeat(auto-fill,minmax(340px,1fr))] gap-3">
-          {status.profiles.map((p) => (
-            <div key={p.profileId} className="card flex flex-col gap-2 px-3 py-2.5">
-              <div className="flex items-center gap-2">
-                <span className="text-sm font-medium text-content">{p.name}</span>
-                <button
-                  className="btn-quiet ml-auto !px-1 !py-0"
-                  title={`Open ${p.folder}`}
-                  aria-label={`Open ${p.name}'s backup folder`}
-                  onClick={() => void ipc.openBackupFolder(p.profileId).catch((e) => toast.error(errorMessage(e)))}
-                >
-                  <FolderOpen size={13} />
-                </button>
-              </div>
+        p && (
+          <div className="flex flex-col gap-2">
+            <div className="grid gap-x-8 gap-y-2 md:grid-cols-2">
               <JobLine label="Volume copies" enabled={settings.backupPull} schedule={settings.backupPullSchedule} rec={p.pull} state={jobState(p, "pull")} />
               <JobLine label="Cluster" enabled={settings.manifestBackup} schedule={settings.manifestBackupSchedule} rec={p.manifests} state={jobState(p, "manifests")} />
             </div>
-          ))}
-        </div>
+            {settings.backupPull && (
+              <p className="text-[11px] text-content-muted">Tick or untick a backup's <b>On this PC</b> box below to choose which volumes are copied here.</p>
+            )}
+            {others > 0 && (
+              <p className="text-[11px] text-content-muted">
+                {others} other connection{others === 1 ? "" : "s"} back up on the same schedule; switch to {others === 1 ? "it" : "one"} to see {others === 1 ? "its" : "their"} status.
+              </p>
+            )}
+          </div>
+        )
       )}
       {rebuilding && <RebuildDialog onClose={() => setRebuilding(false)} />}
     </div>
@@ -223,7 +228,18 @@ function LocalPanel({ status }: { status: LocalBackupStatus | null }) {
 
 function BackupTable({ rows, snapshot, archives }: { rows: BackupInfo[]; snapshot: ClusterSnapshot; archives: LocalArchives[] }) {
   const { openBackupSetup, openFiles, openPod } = useNavStore();
-  const pullOn = useClusterStore((s) => s.settings?.backupPull ?? false);
+  const settings = useClusterStore((s) => s.settings);
+  const saveSettings = useClusterStore((s) => s.saveSettings);
+  const pullOn = settings?.backupPull ?? false;
+  const connectionId = settings?.activeConnectionId ?? "";
+  const skip = settings?.backupPullSkip ?? [];
+  // Ticked = copied to this PC. Every backup starts ticked; unticking records it in backupPullSkip.
+  const setCopied = (b: BackupInfo, copied: boolean) => {
+    if (!settings) return;
+    const key = pullSkipKey(connectionId, b.namespace, b.name);
+    const next = copied ? skip.filter((k) => k !== key) : [...skip.filter((k) => k !== key), key];
+    void saveSettings({ ...settings, backupPullSkip: next }).catch((e) => toast.error(`Couldn't save: ${errorMessage(e)}`));
+  };
   const sorted = useMemo(() => [...rows].sort((a, b) => a.namespace.localeCompare(b.namespace) || a.name.localeCompare(b.name)), [rows]);
   if (sorted.length === 0) {
     return <EmptyState title="No backups match">Nothing matches the namespace and search filter.</EmptyState>;
@@ -274,7 +290,25 @@ function BackupTable({ rows, snapshot, archives }: { rows: BackupInfo[]; snapsho
                 <td className="text-right text-xs text-content-muted">{b.lastSuccessfulMs ? fmtAgo(b.lastSuccessfulMs) : "never"}</td>
                 <td className="text-right text-xs text-content-muted">{b.claimCapacity ?? b.claimPhase ?? "missing"}</td>
                 <td className="text-right text-xs text-content-muted" title={here ? fmtBytes(here.bytes) : undefined}>
-                  {here?.count ? `${here.count} · newest ${fmtAgo(here.newestMs)}` : pullOn ? "none yet" : "copying is off"}
+                  {(() => {
+                    const copied = !skip.includes(pullSkipKey(connectionId, b.namespace, b.name));
+                    return (
+                      <label
+                        className="inline-flex cursor-pointer items-center justify-end gap-2"
+                        title={copied ? "Copied to this PC by Volume copies. Untick to leave it on the cluster." : "Not copied to this PC. Tick to include it."}
+                      >
+                        <span>{here?.count ? `${here.count} · newest ${fmtAgo(here.newestMs)}` : !pullOn ? "copying is off" : copied ? "none yet" : "not copied"}</span>
+                        <input
+                          type="checkbox"
+                          className="accent-brand"
+                          aria-label={`Copy ${b.namespace}/${b.name} to this PC`}
+                          checked={copied}
+                          disabled={!settings || !connectionId}
+                          onChange={(e) => setCopied(b, e.target.checked)}
+                        />
+                      </label>
+                    );
+                  })()}
                 </td>
                 <td className="whitespace-nowrap text-right">
                   <ActionMenu

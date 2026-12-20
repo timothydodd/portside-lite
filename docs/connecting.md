@@ -4,6 +4,9 @@ Add connections under **Settings → Cluster connections**. You can save as many
 local and SSH ones, and switch between them from the dropdown at the top of the sidebar.
 
 Only the active cluster is fully monitored; the others get a light health check in the background.
+**All clusters**, at the top of that dropdown, shows every connection side by side: which ones are
+answering, their worst problems, nodes, pods, CPU and memory, and when each was last checked. Click
+a cluster there to switch to it. With more than one connection saved, the app opens on this screen.
 Each connection keeps its own stored logs, metrics and problem history. Two connections that point at the same cluster the same way (the same kubeconfig file and context, or the same SSH host and API address) share them.
 
 ## Local kubeconfig

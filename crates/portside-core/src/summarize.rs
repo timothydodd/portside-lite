@@ -340,6 +340,35 @@ fn sum_requests(spec: &Option<PodSpec>) -> (f64, f64, f64) {
     (cpu, mem, if unlimited { 0.0 } else { mem_lim })
 }
 
+/// Problems shown per cluster on the home screen.
+pub const SUMMARY_TOP_ISSUES: usize = 5;
+
+/// Roll a snapshot and its detected problems up into the home screen's card.
+pub fn cluster_summary(profile_id: &str, snap: &ClusterSnapshot, issues: &[Issue]) -> ClusterSummary {
+    let count = |s: Severity| issues.iter().filter(|i| i.severity == s).count();
+    let mut top: Vec<&Issue> = issues.iter().filter(|i| i.severity != Severity::Info).collect();
+    top.sort_by_key(|i| i.severity);
+    ClusterSummary {
+        profile_id: profile_id.to_string(),
+        cluster_id: snap.cluster_id.clone(),
+        checked_ms: Some(snap.collected_at_ms),
+        ok_ms: Some(snap.collected_at_ms),
+        error: None,
+        server_version: snap.server_version.clone(),
+        metrics_available: snap.metrics_available,
+        totals: snap.totals.clone(),
+        namespaces: snap.namespaces.len(),
+        workloads: snap.workloads.len(),
+        volumes: snap.volumes.len(),
+        backups: snap.backups.len(),
+        last_backup_ms: snap.backups.iter().filter_map(|b| b.last_successful_ms).max(),
+        critical: count(Severity::Critical),
+        warning: count(Severity::Warning),
+        info: count(Severity::Info),
+        top_issues: top.into_iter().take(SUMMARY_TOP_ISSUES).cloned().collect(),
+    }
+}
+
 pub fn pod_info(p: &Pod, usage: &UsageMetrics) -> PodInfo {
     let namespace = ns_of(&p.metadata);
     let name = name_of(&p.metadata);
@@ -1328,6 +1357,46 @@ mod tests {
             v["metadata"]["annotations"] = serde_json::json!({ DISABLED_REPLICAS_ANNOTATION: a });
         }
         serde_json::from_value(v).unwrap()
+    }
+
+    #[test]
+    fn cluster_summary_counts_and_keeps_the_worst_problems() {
+        let issue = |key: &str, severity: Severity| Issue {
+            key: key.into(),
+            severity,
+            category: "pod".into(),
+            rule: "r".into(),
+            kind: "Pod".into(),
+            namespace: Some("apps".into()),
+            name: key.into(),
+            title: key.into(),
+            detail: String::new(),
+            hint: None,
+            since_ms: None,
+            actions: vec![],
+            first_seen_ms: None,
+        };
+        let mut issues: Vec<Issue> = (0..6).map(|n| issue(&format!("w{n}"), Severity::Warning)).collect();
+        issues.push(issue("i", Severity::Info));
+        issues.push(issue("c", Severity::Critical));
+        let snap = ClusterSnapshot {
+            collected_at_ms: 1_000,
+            cluster_id: "home".into(),
+            namespaces: vec!["apps".into(), "kube-system".into()],
+            backups: vec![
+                BackupInfo { last_successful_ms: Some(40), ..Default::default() },
+                BackupInfo { last_successful_ms: Some(90), ..Default::default() },
+                BackupInfo::default(),
+            ],
+            ..Default::default()
+        };
+        let s = cluster_summary("p1", &snap, &issues);
+        assert_eq!((s.critical, s.warning, s.info), (1, 6, 1));
+        assert_eq!(s.top_issues.len(), SUMMARY_TOP_ISSUES);
+        assert_eq!(s.top_issues[0].key, "c", "critical first, wherever it was in the list");
+        assert!(s.top_issues.iter().all(|i| i.severity != Severity::Info));
+        assert_eq!((s.namespaces, s.backups, s.last_backup_ms), (2, 3, Some(90)));
+        assert_eq!((s.checked_ms, s.ok_ms, s.error.as_deref()), (Some(1_000), Some(1_000), None));
     }
 
     #[test]

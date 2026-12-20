@@ -72,3 +72,8 @@ export function lastRunPod(b: BackupInfo, pods: PodInfo[]): PodInfo | undefined 
     .filter((p) => p.namespace === b.namespace && p.ownerKind === "Job" && run.test(p.ownerName ?? ""))
     .sort((x, y) => (y.createdMs ?? 0) - (x.createdMs ?? 0))[0];
 }
+
+/** The Settings.backupPullSkip entry for one volume backup (same as the Rust pull_skip_key). */
+export function pullSkipKey(connectionId: string, namespace: string, name: string): string {
+  return `${connectionId}/${namespace}/${name}`;
+}

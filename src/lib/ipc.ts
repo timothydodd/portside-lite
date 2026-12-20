@@ -10,6 +10,7 @@ import type {
   LocalArchives,
   LocalBackupStatus,
   ClusterSnapshot,
+  ClusterSummary,
   ConfigData,
   Connection,
   CopyOutcome,
@@ -140,7 +141,8 @@ export const removeBackup = (namespace: string, name: string, deleteStorage: boo
   invoke<void>("remove_backup", { namespace, name, deleteStorage });
 export const localBackupStatus = () => invoke<LocalBackupStatus>("local_backup_status");
 export const localBackupArchives = () => invoke<LocalArchives[]>("local_backup_archives");
-export const runLocalBackups = (jobs: BackupJob[]) => invoke<void>("run_local_backups", { jobs });
+/** Runs these now for one connection, or every connection when profileId is null. */
+export const runLocalBackups = (jobs: BackupJob[], profileId: string | null = null) => invoke<void>("run_local_backups", { jobs, profileId });
 export const openBackupFolder = (profileId: string | null) => invoke<void>("open_backup_folder", { profileId });
 export const clusterBackups = () => invoke<ClusterBackups>("cluster_backups");
 export const restoreNodeFiles = (request: NodeRestoreRequest) => invoke<NodeRestoreOutcome>("restore_node_files", { request });
@@ -156,6 +158,7 @@ export const deleteObject = (kind: string, namespace: string, name: string) =>
 
 export const testNotification = () => invoke<void>("test_notification");
 export const checkAllNow = () => invoke<void>("check_all_now");
+export const clusterSummaries = () => invoke<ClusterSummary[]>("cluster_summaries");
 export const setMonitoringPaused = (paused: boolean) => invoke<Settings>("set_monitoring_paused", { paused });
 
 // --- import ---

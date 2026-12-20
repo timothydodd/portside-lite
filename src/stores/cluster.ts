@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import { listen } from "@tauri-apps/api/event";
 import * as ipc from "../lib/ipc";
-import type { ClusterSnapshot, ConnectionProfile, ForwardInfo, Settings, Status } from "../lib/types";
+import type { ClusterSnapshot, ClusterSummary, ConnectionProfile, ForwardInfo, Settings, Status } from "../lib/types";
 
 interface ClusterState {
   snapshot: ClusterSnapshot | null;
@@ -11,6 +11,8 @@ interface ClusterState {
   logSyncTick: number;
   /** Active Service port-forwards (live, via `forwards:changed`). */
   forwards: ForwardInfo[];
+  /** Every saved connection at a glance (live, via `clusters:summary`). */
+  summaries: ClusterSummary[];
   init: () => Promise<void>;
   saveSettings: (s: Settings) => Promise<void>;
   /** Make another saved connection the monitored one. */
@@ -35,6 +37,7 @@ export const useClusterStore = create<ClusterState>((set, get) => ({
   settings: null,
   logSyncTick: 0,
   forwards: [],
+  summaries: [],
 
   init: async () => {
     if (initialized) return;
@@ -46,17 +49,23 @@ export const useClusterStore = create<ClusterState>((set, get) => ({
       listen<Status>("cluster:status", (e) =>
         set((s) => ({ status: e.payload, snapshot: s.snapshot && s.snapshot.clusterId !== e.payload.clusterId ? null : s.snapshot })),
       ),
-      listen<Settings>("settings:changed", (e) => set({ settings: e.payload })),
+      listen<Settings>("settings:changed", (e) => {
+        set({ settings: e.payload });
+        // A connection may have been re-pointed; its old numbers no longer apply.
+        void ipc.clusterSummaries().then((summaries) => set({ summaries })).catch(() => undefined);
+      }),
+      listen<ClusterSummary[]>("clusters:summary", (e) => set({ summaries: e.payload })),
       listen<number>("logs:synced", () => set((s) => ({ logSyncTick: s.logSyncTick + 1 }))),
       listen<ForwardInfo[]>("forwards:changed", (e) => set({ forwards: e.payload })),
     ]);
-    const [snapshot, status, settings, forwards] = await Promise.all([
+    const [snapshot, status, settings, forwards, summaries] = await Promise.all([
       ipc.getSnapshot(),
       ipc.getStatus(),
       ipc.getSettings(),
       ipc.listPortForwards(),
+      ipc.clusterSummaries(),
     ]);
-    set({ snapshot, status, settings, forwards });
+    set({ snapshot, status, settings, forwards, summaries });
   },
 
   saveSettings: async (s) => {

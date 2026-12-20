@@ -203,6 +203,10 @@ pub struct Settings {
     /// Once an archive is on this PC and its SHA-256 matches the cluster's
     /// copy, delete it from the cluster's backup claim (for nodes short on disk).
     pub backup_pull_remove: bool,
+    /// Volume backups not copied to this PC, as `<connection id>/<namespace>/<name>`
+    /// (`pull_skip_key`). Everything else is copied, so a new backup is included
+    /// until it's unticked on the Backups page.
+    pub backup_pull_skip: Vec<String>,
     /// Back up every connection's manifests and cluster-wide settings to this PC.
     pub manifest_backup: bool,
     pub manifest_backup_schedule: String,
@@ -252,6 +256,7 @@ impl Default for Settings {
             backup_pull_schedule: DEFAULT_BACKUP_PULL_SCHEDULE.into(),
             backup_keep_local: 30,
             backup_pull_remove: false,
+            backup_pull_skip: Vec::new(),
             manifest_backup: true,
             manifest_backup_schedule: DEFAULT_MANIFEST_BACKUP_SCHEDULE.into(),
             manifest_backup_keep: 30,
@@ -471,6 +476,17 @@ impl Settings {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn older_settings_copy_every_volume_backup() {
+        // Saved before backup_pull_skip existed: nothing is skipped, so every volume is copied.
+        let s: Settings = serde_json::from_str(r#"{"backupPull": true}"#).unwrap();
+        assert!(s.backup_pull && s.backup_pull_skip.is_empty());
+        let mut s = s;
+        s.backup_pull_skip.push(pull_skip_key("home", "media", "photos"));
+        let back: Settings = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
+        assert_eq!(back.backup_pull_skip, vec!["home/media/photos".to_string()]);
+    }
     use super::*;
 
     fn ssh(id: &str, auth: SshAuth, sudo: Option<&str>) -> ConnectionProfile {
@@ -676,4 +692,9 @@ mod tests {
         c.auth = SshAuth::Key { private_key_path: "k".into(), passphrase: None };
         assert_eq!(c.effective_sudo_password(), None, "key auth + blank → passwordless sudo");
     }
+}
+
+/// The `Settings::backup_pull_skip` entry for one volume backup of one connection.
+pub fn pull_skip_key(connection_id: &str, namespace: &str, name: &str) -> String {
+    format!("{connection_id}/{namespace}/{name}")
 }

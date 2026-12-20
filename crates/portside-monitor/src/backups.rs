@@ -253,10 +253,11 @@ impl Monitor {
 
     /// Queue these jobs for every connection, whatever their schedule. They
     /// run after anything already queued.
-    pub fn run_local_backups_now(&self, jobs: &[BackupJob]) {
+    /// Queues these jobs now for one connection, or for every connection when `profile_id` is `None`.
+    pub fn run_local_backups_now(&self, jobs: &[BackupJob], profile_id: Option<&str>) {
         let settings = self.settings();
         let mut q = self.local_backups.queue.lock().unwrap();
-        for p in &settings.connections {
+        for p in settings.connections.iter().filter(|p| profile_id.is_none_or(|id| p.id == id)) {
             for job in jobs {
                 q.push(Queued { profile_id: p.id.clone(), job: *job });
             }
@@ -370,7 +371,7 @@ impl Monitor {
                             self.set_activity(Some(format!("Backing up {}", p.name)));
                             self.cluster_backup_once(cc, p, &folder, &settings).await
                         }
-                        BackupJob::Pull => self.pull_backups(cc, &p.name, &folder.join("volumes"), &settings).await.map(|s| (s, Vec::new())),
+                        BackupJob::Pull => self.pull_backups(cc, &p.id, &p.name, &folder.join("volumes"), &settings).await.map(|s| (s, Vec::new())),
                     }
                 }
                 Err(e) => Err(e.clone()),
@@ -383,8 +384,12 @@ impl Monitor {
 
     /// Copy every volume backup's archives that aren't here yet, then keep
     /// the newest `backup_keep_local` of each.
-    async fn pull_backups(&self, cc: &ClusterClient, profile: &str, dir: &Path, settings: &Settings) -> Result<String, String> {
-        let backups = portside_kube::backups::list_with_storage(&cc.client).await.map_err(err)?;
+    async fn pull_backups(&self, cc: &ClusterClient, profile_id: &str, profile: &str, dir: &Path, settings: &Settings) -> Result<String, String> {
+        let all = portside_kube::backups::list_with_storage(&cc.client).await.map_err(err)?;
+        // Unticked on the Backups page: left on the cluster, and what's already here is kept.
+        let (backups, skipped): (Vec<_>, Vec<_>) = all
+            .into_iter()
+            .partition(|(ns, name)| !settings.backup_pull_skip.contains(&portside_core::settings::pull_skip_key(profile_id, ns, name)));
         let (mut files, mut bytes, mut removed, mut errors) = (0, 0, 0, Vec::new());
         for (ns, name) in &backups {
             self.set_activity(Some(format!("Copying backups of {ns}/{name} from {profile}")));
@@ -408,12 +413,16 @@ impl Monitor {
             .await;
         }
         let mut summary = match (backups.len(), files) {
+            (0, _) if !skipped.is_empty() => "no volume backups selected".to_string(),
             (0, _) => "no volume backups with storage yet".to_string(),
             (n, 0) => format!("nothing new from {n} backup{}", if n == 1 { "" } else { "s" }),
             (n, f) => format!("{f} new archive{} ({}) from {n} backup{}", if f == 1 { "" } else { "s" }, mb(bytes), if n == 1 { "" } else { "s" }),
         };
         if removed > 0 {
             summary.push_str(&format!("; {removed} verified and removed from the cluster"));
+        }
+        if !skipped.is_empty() {
+            summary.push_str(&format!("; {} not selected", skipped.len()));
         }
         if errors.is_empty() {
             Ok(summary)

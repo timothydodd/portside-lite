@@ -2,6 +2,8 @@ import { create } from "zustand";
 import type { ArchiveMeta, BackupSpec, LogLevel, ManifestTarget, WorkloadRef } from "../lib/types";
 
 export type Page =
+  /** All clusters at a glance. */
+  | "home"
   | "overview"
   | "problems"
   | "pods"
