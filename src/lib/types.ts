@@ -30,6 +30,8 @@ export interface NodeInfo {
   kubeletVersion: string;
   osImage: string;
   kernelVersion: string;
+  /** amd64, arm64, … */
+  arch: string;
   internalIp: string | null;
   cpuCapacity: number;
   cpuAllocatable: number;
@@ -499,6 +501,28 @@ export interface HostProbe {
   hasSystemd: boolean;
   sudoOk: boolean;
   hostKeyFingerprint: string | null;
+}
+
+/** What a new machine needs to join the active cluster (mirrors `join::JoinInfo`). */
+export interface JoinInfo {
+  token: string | null;
+  /** etcd | sqlite */
+  datastore: string | null;
+  registriesYaml: string | null;
+  note: string | null;
+}
+
+/** Options for the join script (mirrors `join::JoinOptions`). */
+export interface JoinOptions {
+  clusterName: string;
+  serverUrl: string;
+  token: string | null;
+  version: string | null;
+  nodeName: string | null;
+  labels: string[];
+  taints: string[];
+  registriesYaml: string | null;
+  updateSystem: boolean;
 }
 
 export interface K3sInstallOptions {

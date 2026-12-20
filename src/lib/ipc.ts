@@ -17,6 +17,8 @@ import type {
   CopyRequest,
   HostProbe,
   K3sInstallOptions,
+  JoinInfo,
+  JoinOptions,
   ErrorPattern,
   FileListing,
   FileSession,
@@ -58,6 +60,9 @@ export const probeK3sHost = (connection: Connection, profileId: string | null) =
   invoke<HostProbe>("probe_k3s_host", { connection, profileId });
 export const installK3s = (connection: Connection, profileId: string | null, options: K3sInstallOptions, jobId: string) =>
   invoke<HostProbe>("install_k3s", { connection, profileId, options, jobId });
+export const nodeJoinInfo = () => invoke<JoinInfo>("node_join_info");
+export const nodeJoinScript = (options: JoinOptions, generated: string) =>
+  invoke<{ script: string; warnings: string[] }>("node_join_script", { options, generated });
 export const listKubeContexts = (kubeconfigPath: string | null) =>
   invoke<{ contexts: string[]; current: string | null }>("list_kube_contexts", { kubeconfigPath });
 export const getStatus = () => invoke<Status>("get_status");

@@ -101,3 +101,15 @@ async fn run(session: &Session, password: Option<&str>, log: &mut (dyn FnMut(&st
     }
     Ok(())
 }
+
+/// Read what a new machine needs to join from the server: the agent token,
+/// the datastore kind and the registry config. Needs sudo.
+pub async fn join_info(cfg: &SshConnection) -> Result<portside_core::join::JoinInfo> {
+    use portside_core::cluster_backup::sudo_script;
+    let session = Session::connect(cfg).await?;
+    let password = cfg.effective_sudo_password();
+    let out = session
+        .exec(&sudo_command(&sudo_script(portside_core::join::JOIN_INFO_SCRIPT), password.is_some()), password)
+        .await?;
+    Ok(portside_core::join::parse_join_info(&out))
+}

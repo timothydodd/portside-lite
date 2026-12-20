@@ -90,6 +90,27 @@ pub async fn install_k3s(
     state.monitor.install_k3s(connection, profile_id.as_deref(), options, job_id).await
 }
 
+/// What a new machine needs to join the active cluster (token, registry config).
+#[tauri::command]
+pub async fn node_join_info(state: State<'_, AppState>) -> CmdResult<portside_core::join::JoinInfo> {
+    state.monitor.node_join_info().await
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct JoinScript {
+    script: String,
+    warnings: Vec<String>,
+}
+
+/// The script to run on a new machine to join it as a worker.
+#[tauri::command]
+pub fn node_join_script(options: portside_core::join::JoinOptions, generated: String) -> CmdResult<JoinScript> {
+    portside_core::join::validate(&options)?;
+    let warnings = options.registries_yaml.as_deref().map(portside_core::join::registry_warnings).unwrap_or_default();
+    Ok(JoinScript { script: portside_core::join::join_script(&options, &generated), warnings })
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct KubeContexts {

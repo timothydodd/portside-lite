@@ -190,6 +190,8 @@ pub fn run() {
             commands::test_connection,
             commands::probe_k3s_host,
             commands::install_k3s,
+            commands::node_join_info,
+            commands::node_join_script,
             commands::list_kube_contexts,
             commands::get_status,
             commands::get_snapshot,

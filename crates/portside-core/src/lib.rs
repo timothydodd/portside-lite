@@ -8,6 +8,7 @@ pub mod backup;
 pub mod cluster_backup;
 pub mod files;
 pub mod issues;
+pub mod join;
 pub mod k3s;
 pub mod logline;
 pub mod manifest;

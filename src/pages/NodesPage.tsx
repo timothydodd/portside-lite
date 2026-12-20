@@ -1,4 +1,6 @@
-import { Ban, CircleCheck } from "lucide-react";
+import { useState } from "react";
+import { Ban, CircleCheck, Plus } from "lucide-react";
+import AddNodeDialog from "../components/AddNodeDialog";
 import { runAction } from "../lib/actions";
 import { fmtAge, fmtBytes, fmtCpu, fmtPct, pct } from "../lib/format";
 import SnapshotGate from "../components/SnapshotGate";
@@ -7,11 +9,17 @@ import { useNavStore } from "../stores/nav";
 
 export default function NodesPage() {
   const openNode = useNavStore((s) => s.openNode);
+  const [adding, setAdding] = useState(false);
   return (
     <SnapshotGate>
       {(s) => (
         <div>
-          <PageHeader title="Nodes" subtitle={`${s.totals.nodesReady}/${s.totals.nodes} ready`} />
+          <PageHeader title="Nodes" subtitle={`${s.totals.nodesReady}/${s.totals.nodes} ready`}>
+            <button className="btn-primary" onClick={() => setAdding(true)}>
+              <Plus size={14} /> Add node
+            </button>
+          </PageHeader>
+          {adding && <AddNodeDialog onClose={() => setAdding(false)} />}
           <div className="grid gap-4 p-6 lg:grid-cols-2">
             {s.nodes.map((n) => {
               const bad = n.conditions.filter((c) => (c.type === "Ready" ? c.status !== "True" : c.status === "True"));

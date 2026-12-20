@@ -92,6 +92,9 @@ pub struct NodeInfo {
     pub kubelet_version: String,
     pub os_image: String,
     pub kernel_version: String,
+    /// `amd64`, `arm64`, … (`status.nodeInfo.architecture`).
+    #[serde(default)]
+    pub arch: String,
     pub internal_ip: Option<String>,
     pub cpu_capacity: f64,
     pub cpu_allocatable: f64,

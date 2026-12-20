@@ -52,3 +52,33 @@ impl Monitor {
         Ok(probe)
     }
 }
+
+impl Monitor {
+    /// What a new machine needs to join the active cluster. SSH profiles read
+    /// the token and registry config from the server; local ones can't, so
+    /// the note says where to find the token.
+    pub async fn node_join_info(&self) -> Result<portside_core::join::JoinInfo, String> {
+        let settings = self.settings();
+        let Some(connection) = settings.active_connection() else {
+            return Err("No cluster is selected.".into());
+        };
+        match connection {
+            Connection::Ssh(cfg) => match portside_kube::k3s::join_info(cfg).await {
+                Ok(mut info) => {
+                    if info.token.is_none() {
+                        info.note = Some("The server's join token couldn't be read (is this the k3s server, and can the login use sudo?).".into());
+                    }
+                    Ok(info)
+                }
+                Err(e) => Ok(portside_core::join::JoinInfo {
+                    note: Some(format!("Couldn't read the join token from the server over SSH: {e}")),
+                    ..Default::default()
+                }),
+            },
+            Connection::Local { .. } => Ok(portside_core::join::JoinInfo {
+                note: Some("This connection uses a kubeconfig, so Portside can't read the join token from the server.".into()),
+                ..Default::default()
+            }),
+        }
+    }
+}

@@ -26,6 +26,13 @@ back.
 ## Actions
 
 - Restart (delete) a pod; rollout-restart, scale or delete a workload; cordon or uncordon a node.
+- **Add node** (Nodes page) walks you through adding another Linux machine as a worker: it fills in
+  the server's address and k3s version, and for SSH connections reads the join token and the
+  server's `registries.yaml`; otherwise it tells you the one command that prints the token. It
+  makes `join-k3s.sh` to copy or save, which checks the machine (architecture, hostname, Raspberry
+  Pi memory cgroups, that the server is reachable), installs the k3s agent at the cluster's version
+  and waits for it to start. The dialog then shows the node as it joins and warns when its CPU
+  architecture differs from the rest of the cluster.
 - Delete a Service, Ingress, autoscaler, ConfigMap, Secret or ServiceAccount from its row menu. The
   dialog lists what still uses it (workloads, Ingress routes, an open port-forward). The `default`
   ServiceAccount and the `kubernetes` Service can't be deleted: the cluster would recreate them.

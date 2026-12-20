@@ -18,7 +18,8 @@ Under **Settings → Local data** you can see the database size and prune or cle
 with Windows DPAPI, so only your Windows account on this computer can read them. A copied
 database is no use elsewhere; after restoring one on another computer or account, type the
 passwords again. Passwords saved by older versions are encrypted the first time this version
-starts. The settings screen never receives a saved password: it shows "Saved" and only sends a new
+starts. **Add node** reads the k3s join token from an SSH server only to put it in the script
+you copy or save; it isn't stored. The settings screen never receives a saved password: it shows "Saved" and only sends a new
 one when you type it. Programs running as you can still ask Windows to decrypt them, so key
 authentication remains the better choice. **On macOS these passwords are not yet encrypted**: they
 are stored as typed in the database, which only your user account can read. Prefer key

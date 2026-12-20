@@ -235,6 +235,7 @@ function node(name: string, roles: string[], cpu: number, mem: number, memTotal:
     kubeletVersion: "v1.33.4+k3s1",
     osImage: "Ubuntu 24.04.2 LTS",
     kernelVersion: "6.8.0-60-generic",
+    arch: "amd64",
     internalIp: name === "k3s-server" ? "192.168.1.10" : "192.168.1.11",
     cpuCapacity: 4,
     cpuAllocatable: 4,
@@ -503,6 +504,11 @@ const handlers: Record<string, (a: Args) => unknown> = {
   },
   get_status: () => ({ state: "connected", message: null, clusterId: snapshot.clusterId, serverVersion: snapshot.serverVersion, lastPollMs: now - 4000, lastPollDurationMs: 212, lastLogSyncMs: now - 21_000, lastLogSyncLines: 1834, logSyncErrors: 0, paused: settings.monitoringPaused }),
   get_snapshot: () => snapshot,
+  node_join_info: () => ({ token: "K10demo0000::server:demo0000", datastore: "sqlite", registriesYaml: null, note: null }),
+  node_join_script: (a) => ({
+    script: `#!/bin/sh\n# demo join script\nK3S_URL='${(a.options as { serverUrl: string }).serverUrl}'\nK3S_TOKEN='K10demo0000::server:demo0000'\n`,
+    warnings: [],
+  }),
   probe_k3s_host: () => ({
     k3sInstalled: false, k3sVersion: null, k3sRunning: false, kubeconfig: "missing", os: "Ubuntu 24.04.1 LTS", arch: "x86_64",
     packageManager: "apt", hasCurl: true, hasSystemd: true, sudoOk: true, hostKeyFingerprint: "SHA256:demo",

@@ -263,6 +263,7 @@ fn node_info(n: &Node, usage: &UsageMetrics) -> NodeInfo {
         kubelet_version: info.kubelet_version,
         os_image: info.os_image,
         kernel_version: info.kernel_version,
+        arch: info.architecture,
         internal_ip,
         cpu_capacity: q_cpu(&status.capacity, "cpu"),
         cpu_allocatable: q_cpu(&status.allocatable, "cpu"),
