@@ -35,9 +35,8 @@ Needs Windows 10 1809 or later. The installer adds the Microsoft Edge WebView2 r
 missing.
 
 **macOS (Apple Silicon):** the Mac build, `PortsideLite-<version>-macos-arm64.dmg`, is published
-separately, not on GitHub Releases. Drag the app to Applications. Until the Mac builds are notarized, macOS blocks the first launch: open the app once,
-then go to **System Settings > Privacy & Security** and click **Open Anyway** (or run
-`xattr -dr com.apple.quarantine "/Applications/Portside Lite.app"`). On macOS saved SSH passwords and passphrases are not yet encrypted at
+separately, not on GitHub Releases. Drag the app to Applications. It's signed with a Developer ID and notarized by Apple, so it
+opens without a security warning. On macOS saved SSH passwords and passphrases are not yet encrypted at
 rest (see [Data and privacy](docs/data-and-privacy.md)).
 
 ## Connect

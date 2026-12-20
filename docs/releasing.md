@@ -29,27 +29,30 @@ The [Build workflow](../.github/workflows/build.yml) then:
 8. Publishes the same Windows downloads on Drydock (the self-hosted release server). This job
    runs on the self-hosted `drydock` runner, which holds the Drydock token.
 
-CI has no macOS jobs: the Mac build is made and published from a## Mac release (local)
+CI has no macOS jobs: the Mac build is made and published from a Mac (below).
 
-Build on an Apple Silicon Mac from the release tag, with the version in
-`src-tauri/tauri.version.json` (`{"version": "X.Y.Z"}`):
+## Mac release (local)
 
-```bash
-export CI=true   # the dmg step opens no Finder window
-export TAURI_SIGNING_PRIVATE_KEY=... TAURI_SIGNING_PRIVATE_KEY_PASSWORD=...
-npx tauri build --bundles app,dmg --features drydock-updates \
-  --config src-tauri/tauri.version.json --config src-tauri/tauri.drydock.conf.json
-```
-
-Copy the outputs to `PortsideLite-<version>-macos-arm64.dmg` (from `target/release/bundle/dmg/`),
-`.app.tar.gz` and `.app.tar.gz.sig` (from `target/release/bundle/macos/`); Drydock tells platform
-and architecture apart by file name. Then publish (adds to the version's release, replacing files
-of the same name):
+On this Mac, from the release commit (the version comes from `src-tauri/tauri.conf.json`):
 
 ```bash
-~/github/drydock/scripts/publish.sh portside-lite <version> --notes-file notes.md \
-  PortsideLite-<version>-macos-arm64.{dmg,app.tar.gz,app.tar.gz.sig}
+scripts/release-mac.sh            # build, sign, notarize, publish to Drydock
+DRY_RUN=1 scripts/release-mac.sh  # the same into artifacts/macos/, publishing nothing
+ADHOC=1 scripts/release-mac.sh    # ad-hoc signed test build without the certificate; never published
 ```
+
+It builds the Apple Silicon app with `--features drydock-updates --config src-tauri/tauri.drydock.conf.json`,
+signs it with the **Developer ID Application** certificate (hardened runtime, secure timestamp),
+notarizes and staples it with `~/github/drydock/scripts/mac-notarize.sh` (notarytool keychain
+profile `drydock-notary`), then makes the updater bundle (`.app.tar.gz`, signed with the updater
+key into `.sig`) and the `.dmg` from the stapled app, and signs, notarizes and staples the dmg too.
+The release path stops if the identity or the notary profile is missing; only `ADHOC=1` builds
+without them, and those are never published. `tauri.conf.json` keeps ad-hoc signing (`"-"`) for
+every other build: the script passes the identity on the command line.
+
+Files: `PortsideLite-<version>-macos-arm64.{dmg,app.tar.gz,app.tar.gz.sig}` (Drydock tells platform and architecture apart by file name). `publish.sh` adds them
+to the same version CI published the other platforms to, creating it if needed. Token:
+`DRYDOCK_TOKEN`, else the `registry.dodd.rocks` login in the keychain.
 
 **In-app updates.** Only this build checks for updates: the `drydock-updates` cargo feature and
 `src-tauri/tauri.drydock.conf.json` (updater endpoint, public key, `createUpdaterArtifacts`), with
