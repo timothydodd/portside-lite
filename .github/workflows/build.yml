@@ -96,109 +96,9 @@ jobs:
           path: artifacts/licenses/
           if-no-files-found: error
 
-  # macOS (Apple Silicon) disk image. Runs the same checks as the Windows build minus the crate tests.
-  # Signing and notarization switch themselves on once the Apple secrets exist (tags only); until then
-  # the app is signed ad-hoc (bundle.macOS.signingIdentity "-"): a downloaded copy is blocked until it
-  # is allowed in System Settings > Privacy & Security ("Open Anyway"), or after
-  # "xattr -dr com.apple.quarantine". Without the ad-hoc signature macOS calls it "damaged".
-  #   secrets: APPLE_CERTIFICATE (base64 .p12 of a Developer ID Application certificate),
-  #            APPLE_CERTIFICATE_PASSWORD, APPLE_SIGNING_IDENTITY ("Developer ID Application: ..."),
-  #            APPLE_ID, APPLE_PASSWORD (app-specific password), APPLE_TEAM_ID
-  build-mac:
-    runs-on: macos-latest
-    timeout-minutes: 45
-    environment: ${{ startsWith(github.ref, 'refs/tags/v') && 'release' || '' }}
-    env:
-      SIGN_MAC: ${{ secrets.APPLE_CERTIFICATE != '' && secrets.APPLE_SIGNING_IDENTITY != '' && startsWith(github.ref, 'refs/tags/v') }}
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22
-          cache: npm
-
-      - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
-        with:
-          toolchain: stable
-
-      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
-
-      - name: Version
-        env:
-          INPUT_VERSION: ${{ github.event.inputs.version }}
-        run: |
-          if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
-            version="${GITHUB_REF_NAME#v}"
-          elif [[ "$INPUT_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            version="$INPUT_VERSION"
-          else
-            version="0.0.${{ github.run_number }}"
-          fi
-          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then echo "Tag must be vX.Y.Z (got ${GITHUB_REF_NAME})"; exit 1; fi
-          echo "APP_VERSION=$version" >> "$GITHUB_ENV"
-          printf '{ "version": "%s" }\n' "$version" > src-tauri/tauri.version.json
-          echo "Version $version"
-
-      - name: Install frontend dependencies
-        run: npm ci
-
-      - name: Third-party licenses
-        run: |
-          python3 scripts/third-party-notices.py --check --texts artifacts/licenses/THIRD_PARTY_LICENSES.txt
-          cp LICENSE THIRD_PARTY_NOTICES.md artifacts/licenses/
-
-      # Tauri signs and notarizes on its own when these variables are present.
-      - name: Signing credentials
-        if: env.SIGN_MAC == 'true'
-        run: |
-          {
-            echo "APPLE_CERTIFICATE=${{ secrets.APPLE_CERTIFICATE }}"
-            echo "APPLE_CERTIFICATE_PASSWORD=${{ secrets.APPLE_CERTIFICATE_PASSWORD }}"
-            echo "APPLE_SIGNING_IDENTITY=${{ secrets.APPLE_SIGNING_IDENTITY }}"
-            echo "APPLE_ID=${{ secrets.APPLE_ID }}"
-            echo "APPLE_PASSWORD=${{ secrets.APPLE_PASSWORD }}"
-            echo "APPLE_TEAM_ID=${{ secrets.APPLE_TEAM_ID }}"
-          } >> "$GITHUB_ENV"
-
-      - name: Build app and disk image
-        run: npx tauri build --bundles dmg --config src-tauri/tauri.version.json
-
-      - name: Collect
-        run: |
-          mkdir -p artifacts
-          dmg=$(ls target/release/bundle/dmg/*.dmg | head -n 1)
-          cp "$dmg" "artifacts/PortsideLite-${APP_VERSION}-macos-arm64.dmg"
-          cp artifacts/licenses/THIRD_PARTY_LICENSES.txt artifacts/
-          ls -l artifacts
-
-      # Check the app inside the disk image: that is what ships, and the bundler removes
-      # bundle/macos/*.app once the dmg is built.
-      - name: Report signing
-        run: |
-          mnt="$RUNNER_TEMP/dmg"
-          mkdir -p "$mnt"
-          hdiutil attach -nobrowse -readonly -mountpoint "$mnt" artifacts/PortsideLite-*-macos-arm64.dmg
-          trap 'hdiutil detach "$mnt" -quiet || true' EXIT
-          app=$(ls -d "$mnt"/*.app | head -n 1)
-          [[ -d "$app" ]] || { echo "No .app in the disk image"; exit 1; }
-          codesign -dv --verbose=2 "$app" 2>&1 | grep -E "Authority|Signature|Identifier|Sealed Resources" || true
-          # Always: an unsealed bundle is what Gatekeeper calls "damaged", signed or not.
-          codesign --verify --deep --strict --verbose=2 "$app"
-          if [[ "$SIGN_MAC" == "true" ]]; then
-            spctl -a -vv -t install "$app"
-          fi
-
-      - name: Upload disk image
-        uses: actions/upload-artifact@v7
-        with:
-          name: portside-lite-mac
-          path: artifacts/PortsideLite-*-macos-arm64.dmg
-          if-no-files-found: error
-
   # Tag builds and manual runs: signing (tags only) and the installer.
   release:
-    needs: [build, build-mac]
+    needs: build
     if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     runs-on: windows-latest
     timeout-minutes: 30
@@ -302,12 +202,6 @@ jobs:
           # Also published on its own, next to the downloads.
           Copy-Item "$stage/THIRD_PARTY_LICENSES.txt" artifacts/
 
-      # The macOS disk image is hashed and published together with the Windows downloads.
-      - uses: actions/download-artifact@v8
-        with:
-          name: portside-lite-mac
-          path: artifacts
-
       # After signing, so the published hashes match the files people download.
       - name: Hash the downloads
         shell: pwsh
@@ -335,7 +229,6 @@ jobs:
           path: |
             artifacts/PortsideLite-Setup-*.exe
             artifacts/PortsideLite-*-portable.zip
-            artifacts/PortsideLite-*-macos-arm64.dmg
             artifacts/SHA256SUMS.txt
             artifacts/THIRD_PARTY_LICENSES.txt
           if-no-files-found: error
@@ -388,79 +281,17 @@ jobs:
           files: |
             artifacts/PortsideLite-Setup-*.exe
             artifacts/PortsideLite-*-portable.zip
-            artifacts/PortsideLite-*-macos-arm64.dmg
             artifacts/SHA256SUMS.txt
             artifacts/THIRD_PARTY_LICENSES.txt
           generate_release_notes: true
 
-  # Tags only: the macOS build for Drydock. Same app as the GitHub release's, plus in-app updates
-  # (cargo feature drydock-updates + src-tauri/tauri.drydock.conf.json), so only copies installed
-  # from Drydock update themselves. Signs the updater bundle (.app.tar.gz + .sig) with the key in
-  # the TAURI_SIGNING_PRIVATE_KEY secret; its public half is in tauri.drydock.conf.json.
-  drydock-macos:
-    if: startsWith(github.ref, 'refs/tags/v')
-    runs-on: macos-latest
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22
-          cache: npm
-
-      - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
-        with:
-          toolchain: stable
-
-      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
-
-      - name: Version
-        run: |
-          version="${GITHUB_REF_NAME#v}"
-          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Tag must be vX.Y.Z (got $GITHUB_REF_NAME)"; exit 1; }
-          echo "APP_VERSION=$version" >> "$GITHUB_ENV"
-          echo "{\"version\": \"$version\"}" > src-tauri/tauri.version.json
-
-      - name: Install frontend dependencies
-        run: npm ci
-
-      - name: Build app, disk image and updater bundle
-        env:
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-        run: >-
-          npx tauri build --bundles app,dmg --features drydock-updates
-          --config src-tauri/tauri.version.json --config src-tauri/tauri.drydock.conf.json
-
-      - name: Verify bundle signature
-        run: |
-          app=$(ls -d target/release/bundle/macos/*.app | head -n 1)
-          codesign --verify --deep --strict --verbose=2 "$app"
-
-      # Drydock tells platform and architecture apart by file name.
-      - name: Collect
-        run: |
-          mkdir -p drydock
-          base="drydock/PortsideLite-$APP_VERSION-macos-arm64"
-          cp target/release/bundle/dmg/*.dmg "$base.dmg"
-          cp target/release/bundle/macos/*.app.tar.gz "$base.app.tar.gz"
-          cp target/release/bundle/macos/*.app.tar.gz.sig "$base.app.tar.gz.sig"
-          ls -l drydock
-
-      - name: Upload
-        uses: actions/upload-artifact@v7
-        with:
-          name: portside-lite-drydock-macos
-          path: drydock/
-          if-no-files-found: error
-
   # Publishes the release on Drydock (https://registry.dodd.rocks/p/portside-lite): the Windows downloads
-  # of the GitHub release and the macOS build above. Runs on the self-hosted "drydock" runners in
-  # the home cluster, which can reach Drydock and carry its token. Notes: the GitHub release body,
+  # of the GitHub release. The macOS build is made and published locally (docs/releasing.md); this
+  # adds to the version's release and leaves its Mac files alone. Runs on the self-hosted "drydock"
+  # runners in the home cluster, which can reach Drydock and carry its token. Notes: the GitHub release body,
   # else the annotated tag message, else the commits since the last tag.
   drydock:
-    needs: [github-release, drydock-macos]
+    needs: github-release
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: drydock
     timeout-minutes: 15
@@ -473,11 +304,6 @@ jobs:
         with:
           name: portside-lite-release
           path: release
-
-      - uses: actions/download-artifact@v8
-        with:
-          name: portside-lite-drydock-macos
-          path: drydock
 
       - name: Release notes
         env:
@@ -495,8 +321,8 @@ jobs:
           fi
           cat notes.md
 
-      # Not the GitHub release's .dmg (that one has no updater) nor its SHA256SUMS.txt.
+      # Windows files only (not SHA256SUMS.txt); the Mac files are uploaded locally.
       - name: Publish to Drydock
         run: >-
           drydock-release portside-lite "${GITHUB_REF_NAME#v}" --notes-file notes.md
-          release/PortsideLite-Setup-*.exe release/PortsideLite-*-portable.zip release/THIRD_PARTY_LICENSES.txt drydock/*
+          release/PortsideLite-Setup-*.exe release/PortsideLite-*-portable.zip release/THIRD_PARTY_LICENSES.txt
