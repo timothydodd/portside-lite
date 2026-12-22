@@ -548,13 +548,13 @@ fn disabled_replicas(meta: &ObjectMeta, desired: i32) -> Option<i32> {
 }
 
 fn deployment_info(d: &Deployment) -> WorkloadInfo {
-    let spec = d.spec.clone().unwrap_or_default();
+    let spec = d.spec.clone();
     let st = d.status.clone().unwrap_or_default();
     let condition_message = st.conditions.as_ref().and_then(|cs| {
         cs.iter()
             .find(|c| {
-                (c.type_ == "Progressing" && c.status == "False")
-                    || (c.type_ == "ReplicaFailure" && c.status == "True")
+                (c.type_.as_deref() == Some("Progressing") && c.status.as_deref() == Some("False"))
+                    || (c.type_.as_deref() == Some("ReplicaFailure") && c.status.as_deref() == Some("True"))
             })
             .and_then(|c| c.message.clone())
     });
@@ -578,7 +578,7 @@ fn deployment_info(d: &Deployment) -> WorkloadInfo {
 }
 
 fn statefulset_info(s: &StatefulSet) -> WorkloadInfo {
-    let spec = s.spec.clone().unwrap_or_default();
+    let spec = s.spec.clone();
     let st = s.status.clone().unwrap_or_default();
     WorkloadInfo {
         kind: "StatefulSet".into(),
@@ -598,7 +598,7 @@ fn statefulset_info(s: &StatefulSet) -> WorkloadInfo {
 }
 
 fn daemonset_info(d: &DaemonSet) -> WorkloadInfo {
-    let spec = d.spec.clone().unwrap_or_default();
+    let spec = d.spec.clone();
     let st = d.status.clone().unwrap_or_default();
     WorkloadInfo {
         kind: "DaemonSet".into(),
@@ -902,13 +902,13 @@ fn services_info(objs: &ClusterObjects) -> Vec<ServiceInfo> {
     let mut idle_templates: Vec<(String, Labels)> = Vec::new();
     let labels_of = |m: Option<&ObjectMeta>| m.and_then(|m| m.labels.clone()).unwrap_or_default();
     for d in &objs.deployments {
-        if d.spec.as_ref().is_some_and(|s| s.replicas == Some(0)) {
-            idle_templates.push((ns_of(&d.metadata), labels_of(d.spec.as_ref().and_then(|s| s.template.metadata.as_ref()))));
+        if d.spec.replicas == Some(0) {
+            idle_templates.push((ns_of(&d.metadata), labels_of(d.spec.template.metadata.as_ref())));
         }
     }
     for st in &objs.statefulsets {
-        if st.spec.as_ref().is_some_and(|s| s.replicas == Some(0)) {
-            idle_templates.push((ns_of(&st.metadata), labels_of(st.spec.as_ref().and_then(|s| s.template.metadata.as_ref()))));
+        if st.spec.replicas == Some(0) {
+            idle_templates.push((ns_of(&st.metadata), labels_of(st.spec.template.metadata.as_ref())));
         }
     }
     for c in &objs.cronjobs {
@@ -1079,13 +1079,13 @@ fn pod_specs(objs: &ClusterObjects) -> Vec<(String, String, &PodSpec)> {
     }
     let mut out = Vec::new();
     for d in &objs.deployments {
-        add(&mut out, "Deployment", &d.metadata, d.spec.as_ref().and_then(|s| s.template.spec.as_ref()));
+        add(&mut out, "Deployment", &d.metadata, d.spec.template.spec.as_ref());
     }
     for s in &objs.statefulsets {
-        add(&mut out, "StatefulSet", &s.metadata, s.spec.as_ref().and_then(|s| s.template.spec.as_ref()));
+        add(&mut out, "StatefulSet", &s.metadata, s.spec.template.spec.as_ref());
     }
     for d in &objs.daemonsets {
-        add(&mut out, "DaemonSet", &d.metadata, d.spec.as_ref().and_then(|s| s.template.spec.as_ref()));
+        add(&mut out, "DaemonSet", &d.metadata, d.spec.template.spec.as_ref());
     }
     for c in &objs.cronjobs {
         add(&mut out, "CronJob", &c.metadata, c.spec.job_template.spec.as_ref().and_then(|j| j.template.spec.as_ref()));

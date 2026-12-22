@@ -79,11 +79,11 @@ pub async fn set_disabled(client: &Client, kind: &str, namespace: &str, name: &s
     let (current, remembered) = match kind {
         "Deployment" => {
             let d = Api::<Deployment>::namespaced(client.clone(), namespace).get(name).await?;
-            (d.spec.and_then(|s| s.replicas).unwrap_or(1), remembered_replicas(&d.metadata))
+            (d.spec.replicas.unwrap_or(1), remembered_replicas(&d.metadata))
         }
         "StatefulSet" => {
             let s = Api::<StatefulSet>::namespaced(client.clone(), namespace).get(name).await?;
-            (s.spec.and_then(|s| s.replicas).unwrap_or(1), remembered_replicas(&s.metadata))
+            (s.spec.replicas.unwrap_or(1), remembered_replicas(&s.metadata))
         }
         other => return Err(KubeError::Other(format!("can't scale a {other} to zero (only Deployments and StatefulSets)"))),
     };

@@ -480,8 +480,17 @@ impl Monitor {
         let path = local.to_path_buf();
         let here = blocking(move || -> std::io::Result<String> {
             use sha2::Digest;
+            use std::io::Read;
             let mut hasher = sha2::Sha256::new();
-            std::io::copy(&mut std::fs::File::open(&path)?, &mut hasher)?;
+            let mut file = std::fs::File::open(&path)?;
+            let mut buf = vec![0u8; 64 * 1024];
+            loop {
+                let n = file.read(&mut buf)?;
+                if n == 0 {
+                    break;
+                }
+                hasher.update(&buf[..n]);
+            }
             Ok(hasher.finalize().iter().map(|b| format!("{b:02x}")).collect())
         })
         .await

@@ -375,7 +375,7 @@ fn spec_mounts(spec: Option<&PodSpec>, claim: &str) -> bool {
 /// StatefulSet volumeClaimTemplates create claims named `<template>-<sts>-<ordinal>`.
 fn sts_owns(s: &StatefulSet, claim: &str) -> bool {
     let sts = s.metadata.name.as_deref().unwrap_or_default();
-    s.spec.as_ref().and_then(|sp| sp.volume_claim_templates.as_ref()).is_some_and(|ts| {
+    s.spec.volume_claim_templates.as_ref().is_some_and(|ts| {
         ts.iter().any(|t| {
             let prefix = format!("{}-{sts}-", t.metadata.name.as_deref().unwrap_or_default());
             claim
@@ -412,7 +412,7 @@ pub fn claim_users(namespace: &str, claim: &str, objs: &ClusterObjects) -> Claim
     }
     let name = |m: &ObjectMeta| m.name.clone().unwrap_or_default();
     for d in objs.deployments.iter().filter(|o| here(&o.metadata)) {
-        let Some(spec) = &d.spec else { continue };
+        let spec = &d.spec;
         if !spec_mounts(spec.template.spec.as_ref(), claim) {
             continue;
         }
@@ -423,7 +423,7 @@ pub fn claim_users(namespace: &str, claim: &str, objs: &ClusterObjects) -> Claim
         }
     }
     for s in objs.statefulsets.iter().filter(|o| here(&o.metadata)) {
-        let Some(spec) = &s.spec else { continue };
+        let spec = &s.spec;
         if !spec_mounts(spec.template.spec.as_ref(), claim) && !sts_owns(s, claim) {
             continue;
         }
@@ -434,7 +434,7 @@ pub fn claim_users(namespace: &str, claim: &str, objs: &ClusterObjects) -> Claim
         }
     }
     for d in objs.daemonsets.iter().filter(|o| here(&o.metadata)) {
-        if d.spec.as_ref().is_some_and(|s| spec_mounts(s.template.spec.as_ref(), claim)) {
+        if spec_mounts(d.spec.template.spec.as_ref(), claim) {
             u.workloads.push(format!("DaemonSet/{}", name(&d.metadata)));
             u.blockers.push(format!("DaemonSet {} mounts it and can't be scaled down. Delete or archive it first.", name(&d.metadata)));
         }

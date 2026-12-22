@@ -11,7 +11,7 @@ portside-kube = { path = "../portside-kube" }
 portside-store = { path = "../portside-store" }
 portside-secrets = { path = "../portside-secrets" }
 # Checks a copied archive against the cluster's before deleting it there (already in the tree).
-sha2 = "0.10"
+sha2 = "0.11"
 serde = { workspace = true }
 serde_json = { workspace = true }
 tokio = { workspace = true }
