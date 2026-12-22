@@ -20,7 +20,7 @@ portside-core = { path = "../crates/portside-core" }
 portside-kube = { path = "../crates/portside-kube" }
 portside-monitor = { path = "../crates/portside-monitor" }
 portside-store = { path = "../crates/portside-store" }
-tauri = { version = "2", features = ["tray-icon"] }
+tauri = { version = "2", features = ["tray-icon", "image-png"] }
 tauri-plugin-opener = "2"
 tauri-plugin-dialog = "2"
 serde = { workspace = true }

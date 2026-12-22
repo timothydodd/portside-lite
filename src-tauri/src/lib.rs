@@ -130,6 +130,12 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
                 show_main_window(tray.app_handle());
             }
         });
+    // macOS: a one-colour template image the menu bar tints. Elsewhere: the app icon.
+    #[cfg(target_os = "macos")]
+    {
+        builder = builder.icon(tauri::image::Image::from_bytes(include_bytes!("../icons/tray-mac.png"))?).icon_as_template(true);
+    }
+    #[cfg(not(target_os = "macos"))]
     if let Some(icon) = app.default_window_icon() {
         builder = builder.icon(icon.clone());
     }
